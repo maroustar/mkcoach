@@ -1,19 +1,37 @@
-FROM node:22-bookworm AS builder
-RUN apt-get update && apt-get install -y --no-install-recommends cmake ninja-build g++ curl ca-certificates && rm -rf /var/lib/apt/lists/*
-WORKDIR /build
-COPY CMakeLists.txt coach.cpp ./
-RUN curl -fsSL --retry 3 https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/b7932 | tar -xz \
- && cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SOURCE_DIR=/build/llama.cpp-b7932 -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF \
- && cmake --build out --target shift_coach -j 2 \
- && strip out/shift_coach
-RUN curl -fsSL --retry 3 -o model.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf \
- && echo "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  model.gguf" | sha256sum -c \
- && curl -fsSL --retry 3 -o qwen.LICENSE https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/LICENSE
-
+# syntax=docker/dockerfile:1
 FROM node:22-bookworm-slim
 WORKDIR /app
-COPY --from=builder /build/out/shift_coach /build/model.gguf /build/qwen.LICENSE ./
-COPY --from=builder /build/llama.cpp-b7932/LICENSE ./llama.LICENSE
-COPY coach.mjs render.mjs ./
+COPY coach.mjs ./
+COPY <<'JS' /app/groq.mjs
+import {makeServer, payload} from './coach.mjs';
+
+const key = process.env.GROQ_API_KEY;
+const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+if (!key) throw new Error('GROQ_API_KEY manquante');
+
+async function generateAnswer(input) {
+  const {instructions} = payload(input, model);
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'},
+    signal: AbortSignal.timeout(24000),
+    body: JSON.stringify({
+      model,
+      messages: [
+        {role: 'system', content: instructions + ' Réponds en JSON avec title, reflection et action, trois chaînes.'},
+        {role: 'user', content: input.situation}
+      ],
+      response_format: {type: 'json_object'},
+      max_completion_tokens: 500
+    })
+  });
+  if (!response.ok) throw new Error('Groq indisponible');
+  const result = await response.json();
+  return JSON.parse(result.choices[0].message.content);
+}
+
+makeServer({token: process.env.SHIFT_ACCESS_TOKEN, generateAnswer})
+  .listen(Number(process.env.PORT || '10000'), '0.0.0.0');
+JS
 USER node
-CMD ["node", "render.mjs"]
+CMD ["node", "groq.mjs"]
