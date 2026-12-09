@@ -22,7 +22,8 @@ async function generateAnswer(input) {
         {role: 'user', content: input.situation}
       ],
       response_format: {type: 'json_object'},
-      max_completion_tokens: 500
+     reasoning_effort: 'low',
+max_completion_tokens: 1200
     })
   });
   if (!response.ok) throw new Error('Groq indisponible');
