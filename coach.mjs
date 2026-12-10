@@ -18,7 +18,7 @@ export function makeServer({token, key, model, fetcher = fetch, limit = 8, tls, 
   let busy = false;
 
   const handle = async (req, res) => {
-    const send = (status, data) => {
+    const send = (status, data) => {console.info('[Aplomb]', req.method, req.url === '/coach' ? 'coach' : 'autre route', status);
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
       res.end(JSON.stringify(data));
     };
