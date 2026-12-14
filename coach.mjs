@@ -167,37 +167,6 @@ async function run(){
   const reserveQuota=createQuota(db,{daily:positive('USER_DAILY_LIMIT',20),globalDaily:positive('GLOBAL_DAILY_LIMIT',200),perMinute:positive('USER_MINUTE_LIMIT',4)});
   const server=makeServer({verifyToken:t=>getAuth(admin).verifyIdToken(t,true),reserveQuota,canAccess,
     generateAnswer:x=>generate(x,{key:GROQ_API_KEY,model:GROQ_MODEL})});
-  // Temporary integration check on the isolated test service only.
-  if(process.env.RENDER_SERVICE_ID==='srv-dcfv6tvf3r2c73a7ae3g' && Date.now()<Date.parse('2026-12-14T14:24:00Z')){
-    void (async()=>{
-      const report=(stage,result)=>console.info('APL14CHECK',stage,result);
-      const models=await fetch('https://api.groq.com/openai/v1/models',{headers:{Authorization:'Bearer '+GROQ_API_KEY},signal:AbortSignal.timeout(15000)});
-      const ids=models.ok?(await models.json()).data.map(m=>m.id):[];
-      report('configured',ids.includes(GROQ_MODEL)?'available':'missing');
-      const chosen=ids.length&&!ids.includes(GROQ_MODEL)&&ids.includes('llama-3.1-8b-instant')?'llama-3.1-8b-instant':GROQ_MODEL;
-      report('model',chosen===GROQ_MODEL?'original':'instant');
-      report('beta',ACCESS_MODE==='beta'&&process.env.BETA_UIDS==='pending'?'pending':'other');
-      try { const page=await getAuth(admin).listUsers(1); report('auth',page.users.length?'nonempty':'empty'); } catch {report('auth','fail')}
-      try {await db.collection('aplombQuota').doc('_global').get();report('firestore','ok')} catch {report('firestore','fail')}
-      for(const [lens] of approaches.filter(([code])=>code==='grow')){
-        try {
-          const out=await generate({lens,situation:'Je veux finir un livre de 120 pages en deux semaines. J’ai lu 10 pages et je peux lire 15 minutes par jour.',profile:{minutes:15,budget:'zero',goal:'Lire régulièrement'}},
-          {key:GROQ_API_KEY,model:chosen,fetcher:async (url,opts)=>{
-            const response=await fetch(url,opts);
-            if(!response.ok){
-              const err=(await response.clone().json().catch(()=>({}))).error||{};
-              report(lens,response.status);
-              report('reason',['model_decommissioned','model_not_found','json_validate_failed','invalid_request_error','model_permission_blocked','model_not_allowed'].find(v=>err.code===v)||['model','temperature','max_completion_tokens','response_format','json','messages'].find(v=>String(err.message).includes(v))||'other');
-            }
-            return response;
-          }});
-          report(lens,validAnswer(out)?'ok':'invalid');
-        } catch(e) { report(lens,e.message==='upstream'?'upstream':'invalid-or-timeout'); if(e.message==='upstream')break; }
-        await new Promise(resolve=>setTimeout(resolve,2500));
-      }
-      report('end','done');
-    })().catch(()=>console.info('APL14CHECK stopped'));
-  }
   server.listen(Number(PORT),'0.0.0.0',()=>console.info('Aplomb : serveur prêt'));
 }
 
