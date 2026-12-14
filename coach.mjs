@@ -179,21 +179,21 @@ async function run(){
       report('beta',ACCESS_MODE==='beta'&&process.env.BETA_UIDS==='pending'?'pending':'other');
       try { const page=await getAuth(admin).listUsers(1); report('auth',page.users.length?'nonempty':'empty'); } catch {report('auth','fail')}
       try {await db.collection('aplombQuota').doc('_global').get();report('firestore','ok')} catch {report('firestore','fail')}
-      for(const [lens] of approaches.slice(6)){
+      for(const [lens] of approaches.filter(([code])=>code==='grow')){
         try {
-          const out=await generate({lens,situation:'Je souhaite organiser mon temps pour terminer un projet de lecture.',profile:{minutes:15,budget:'zero',goal:'Lire régulièrement'}},
+          const out=await generate({lens,situation:'Je veux finir un livre de 120 pages en deux semaines. J’ai lu 10 pages et je peux lire 15 minutes par jour.',profile:{minutes:15,budget:'zero',goal:'Lire régulièrement'}},
           {key:GROQ_API_KEY,model:chosen,fetcher:async (url,opts)=>{
             const response=await fetch(url,opts);
             if(!response.ok){
               const err=(await response.clone().json().catch(()=>({}))).error||{};
-              report(lens,response.status);if([401,403,429].includes(response.status))throw Error('halt');
+              report(lens,response.status);
               report('reason',['model_decommissioned','model_not_found','json_validate_failed','invalid_request_error','model_permission_blocked','model_not_allowed'].find(v=>err.code===v)||['model','temperature','max_completion_tokens','response_format','json','messages'].find(v=>String(err.message).includes(v))||'other');
             }
             return response;
           }});
           report(lens,validAnswer(out)?'ok':'invalid');
-        } catch(e) { if(e.message==='halt')break; report(lens,e.message==='upstream'?'upstream':'invalid-or-timeout');  }
-        await new Promise(resolve=>setTimeout(resolve,9500));
+        } catch(e) { report(lens,e.message==='upstream'?'upstream':'invalid-or-timeout'); if(e.message==='upstream')break; }
+        await new Promise(resolve=>setTimeout(resolve,2500));
       }
       report('end','done');
     })().catch(()=>console.info('APL14CHECK stopped'));
