@@ -156,6 +156,28 @@ async function run(){
   const reserveQuota=createQuota(db,{daily:positive('USER_DAILY_LIMIT',20),globalDaily:positive('GLOBAL_DAILY_LIMIT',200),perMinute:positive('USER_MINUTE_LIMIT',4)});
   const server=makeServer({verifyToken:t=>getAuth(admin).verifyIdToken(t,true),reserveQuota,canAccess,
     generateAnswer:x=>generate(x,{key:GROQ_API_KEY,model:GROQ_MODEL})});
+  // Temporary integration check on the isolated test service only.
+  if(process.env.RENDER_SERVICE_ID==='srv-dcfv6tvf3r2c73a7ae3g' && Date.now()<Date.parse('2026-12-14T14:24:00Z')){
+    void (async()=>{
+      const report=(stage,result)=>console.info('APL14CHECK',stage,result);
+      report('beta',ACCESS_MODE==='beta'&&process.env.BETA_UIDS==='pending'?'pending':'other');
+      try { const page=await getAuth(admin).listUsers(1); report('auth',page.users.length?'nonempty':'empty'); } catch {report('auth','fail')}
+      try {await db.collection('aplombQuota').doc('_global').get();report('firestore','ok')} catch {report('firestore','fail')}
+      for(const [lens] of approaches){
+        try {
+          const out=await generate({lens,situation:'Je souhaite organiser mon temps pour terminer un projet de lecture.',profile:{minutes:15,budget:'zero',goal:'Lire régulièrement'}},
+          {key:GROQ_API_KEY,model:GROQ_MODEL,fetcher:async (url,opts)=>{
+            const response=await fetch(url,opts);
+            if(!response.ok)report(lens,response.status);
+            return response;
+          }});
+          report(lens,validAnswer(out)?'ok':'invalid');
+        } catch(e) { report(lens,e.message==='upstream'?'upstream':'invalid-or-timeout'); if(e.message==='upstream')break; }
+        await new Promise(resolve=>setTimeout(resolve,2500));
+      }
+      report('end','done');
+    })().catch(()=>console.info('APL14CHECK stopped'));
+  }
   server.listen(Number(PORT),'0.0.0.0',()=>console.info('Aplomb : serveur prêt'));
 }
 
