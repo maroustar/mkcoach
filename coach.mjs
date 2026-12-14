@@ -103,7 +103,8 @@ export function makeServer({verifyToken,reserveQuota,canAccess=async()=>true,gen
       res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       res.end(JSON.stringify(data));
     };
-    if(req.method==='GET'&&req.url==='/healthz')return send(200,{status:'ok'});
+    const path=req.url.split('?',1)[0];
+    if((req.method==='GET'||req.method==='HEAD')&&(path==='/healthz'||path==='/healthz/'))return send(200,{status:'ok'});
     if(req.method!=='POST'||req.url!=='/coach')return send(404,{error:'Introuvable'});
     const match=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.authorization||'');
     if(!match||match[1].length>8192)return send(401,{error:'Connecte-toi avec Google.'});
@@ -134,6 +135,11 @@ export function makeServer({verifyToken,reserveQuota,canAccess=async()=>true,gen
 
 function positive(name,def){const v=Number(process.env[name]??def);if(!Number.isSafeInteger(v)||v<1)throw Error(name+' invalide');return v;}
 
+export function betaAccess(raw=''){
+  const allowed=new Set(raw.split(',').map(x=>x.trim()).filter(x=>x && x!=='pending'));
+  return uid=>allowed.has(uid);
+}
+
 async function run(){
   const {initializeApp,cert}=await import('firebase-admin/app');
   const {getAuth}=await import('firebase-admin/auth');
@@ -143,11 +149,10 @@ async function run(){
   if(!['beta','entitled'].includes(ACCESS_MODE))throw Error('ACCESS_MODE invalide');
   const admin=initializeApp({credential:cert(JSON.parse(FIREBASE_SERVICE_ACCOUNT_JSON))});
   const db=getFirestore(admin);
-  const allowlist=new Set((process.env.BETA_UIDS||'').split(',').map(x=>x.trim()).filter(Boolean));
   const canAccess=ACCESS_MODE==='entitled' ? async uid=>{
     const d=(await db.collection('aplombEntitlements').doc(uidKey(uid)).get()).data();
     return d?.active===true && Number.isFinite(d.validUntil) && d.validUntil>Date.now();
-  } : async uid=>allowlist.size===0||allowlist.has(uid);
+  } : betaAccess(process.env.BETA_UIDS);
   const reserveQuota=createQuota(db,{daily:positive('USER_DAILY_LIMIT',20),globalDaily:positive('GLOBAL_DAILY_LIMIT',200),perMinute:positive('USER_MINUTE_LIMIT',4)});
   const server=makeServer({verifyToken:t=>getAuth(admin).verifyIdToken(t,true),reserveQuota,canAccess,
     generateAnswer:x=>generate(x,{key:GROQ_API_KEY,model:GROQ_MODEL})});
